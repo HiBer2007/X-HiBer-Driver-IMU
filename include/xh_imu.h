@@ -80,6 +80,24 @@ typedef struct XH_IMU_v1_CsOps {
   void *ctx;
 } XH_IMU_v1_CsOps;
 
+/**
+ * @brief 总线通道类型：显式标注"硬件外设"还是"软件模拟"。
+ *        硬件 SPI 外设快得多（硬件移位 + 高位速率）；软件模拟
+ *        （X-HiBer-Driver-SoftwareSPI）用于外设不可用的兜底场景。
+ *        标注本身是声明性元数据——实际行为由注入的 transfer 决定，
+ *        但配置必须写明意图，Init 校验合法性。
+ */
+typedef enum XH_IMU_v1_BusKind : int32_t {
+  XH_IMU_v1_BUS_KIND_HARDWARE = 0, /**< 硬件 SPI 外设（如 HAL1 BSP 绑定的 hspi） */
+  XH_IMU_v1_BUS_KIND_SOFTWARE = 1  /**< 软件模拟 SPI（X-HiBer-Driver-SoftwareSPI） */
+} XH_IMU_v1_BusKind;
+
+/** @brief 片选通道类型（同 BusKind 语义：硬件 GPIO 还是软件模拟引擎驱动）。 */
+typedef enum XH_IMU_v1_CsKind : int32_t {
+  XH_IMU_v1_CS_KIND_HARDWARE = 0,
+  XH_IMU_v1_CS_KIND_SOFTWARE = 1
+} XH_IMU_v1_CsKind;
+
 /** @brief 支持的 IMU 型号。 */
 typedef enum XH_IMU_v1_Type : int32_t {
   XH_IMU_v1_TYPE_BMI088 = 1 /**< Bosch BMI088（双 die：陀螺 + 加速度） */
@@ -138,6 +156,7 @@ typedef enum XH_IMU_v1_AccelOdr : int32_t {
  *
  * BMI088 是双 die 器件：cs0 = 陀螺 die 片选，cs1 = 加速度 die 片选。
  * 其他型号按各自语义使用 cs0（cs1 可空）。
+ * bus_kind / cs0_kind / cs1_kind 必须显式标注通道类型（硬件外设 vs 软件模拟）。
  */
 typedef struct XH_IMU_v1_Config {
   int32_t type; /**< XH_IMU_v1_Type */
@@ -149,6 +168,9 @@ typedef struct XH_IMU_v1_Config {
   int32_t gyro_odr;    /**< XH_IMU_v1_GyroOdr */
   int32_t accel_odr;   /**< XH_IMU_v1_AccelOdr */
   uint32_t lock_timeout_ms; /**< bus.lock 非空时的等待上限 */
+  int32_t bus_kind;   /**< XH_IMU_v1_BusKind */
+  int32_t cs0_kind;   /**< XH_IMU_v1_CsKind */
+  int32_t cs1_kind;   /**< XH_IMU_v1_CsKind */
 } XH_IMU_v1_Config;
 
 /* ------------------------------------------------------------------------- */

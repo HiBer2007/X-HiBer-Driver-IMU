@@ -46,10 +46,20 @@ class BMI088 : public Device {
     GyroOdr gyro_odr = XH_IMU_v1_GYRO_ODR1000_BW116;
     AccelOdr accel_odr = XH_IMU_v1_ACCEL_ODR1600;
     uint32_t lock_timeout_ms = 50u;
+    /* 通道类型必须显式标注：硬件外设快得多，软件模拟是兜底。
+       软件总线用 X-HiBer-Driver-SoftwareSPI 注入。 */
+    BusKind bus_kind = XH_IMU_v1_BUS_KIND_HARDWARE;
+    CsKind cs0_kind = XH_IMU_v1_CS_KIND_HARDWARE;
+    CsKind cs1_kind = XH_IMU_v1_CS_KIND_HARDWARE;
   };
 
   /** @brief 含参构造（登记独占；失败时 Held()=false，Init 返回 BUSY）。 */
   explicit BMI088(const Config &cfg);
+
+  /** @brief 移动构造：连同独占登记与全部状态一起移交；源对象立即失效。 */
+  BMI088(BMI088 &&other) noexcept;
+  /** @brief 移动赋值：释放自己的登记后接管 other 的；自赋值无操作。 */
+  BMI088 &operator=(BMI088 &&other) noexcept;
 
   XH_Status Init() override;
   XH_Status Read(Sample *out) override;

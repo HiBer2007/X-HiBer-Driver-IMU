@@ -147,6 +147,28 @@ BMI088::BMI088(const Config &cfg)
 {
 }
 
+BMI088::BMI088(BMI088 &&other) noexcept
+    : Device(std::move(other)), /* 基类移交登记表项，other.Held() 立即变 false */
+      cfg_(other.cfg_),
+      gyro_id_(other.gyro_id_),
+      accel_id_(other.accel_id_),
+      stats_(other.stats_)
+{
+}
+
+BMI088 &BMI088::operator=(BMI088 &&other) noexcept
+{
+  if (this == &other) {
+    return *this;
+  }
+  Device::operator=(std::move(other));
+  cfg_ = other.cfg_;
+  gyro_id_ = other.gyro_id_;
+  accel_id_ = other.accel_id_;
+  stats_ = other.stats_;
+  return *this;
+}
+
 /* ------------------------------------------------------------------------- */
 /* 私有寄存器访问（假定调用方已持总线锁；逐字节事务）                         */
 /* ------------------------------------------------------------------------- */
@@ -220,6 +242,18 @@ XH_Status BMI088::Init()
       (GyroFullScaleDps(static_cast<int32_t>(cfg_.gyro_range)) <= 0.0f) ||
       (AccelFullScaleG(static_cast<int32_t>(cfg_.accel_range)) <= 0.0f)) {
     return XH_STATUS_ARG_ERR;
+  }
+  /* 通道类型必须显式标注（硬件外设 vs 软件模拟），非法值直接拒绝 */
+  if ((cfg_.bus_kind != XH_IMU_v1_BUS_KIND_HARDWARE) &&
+      (cfg_.bus_kind != XH_IMU_v1_BUS_KIND_SOFTWARE)) {
+    return XH_STATUS_ARG_ERR;
+  }
+  const CsKind cs_kinds[2] = {cfg_.cs0_kind, cfg_.cs1_kind};
+  for (uint32_t i = 0u; i < 2u; ++i) {
+    if ((cs_kinds[i] != XH_IMU_v1_CS_KIND_HARDWARE) &&
+        (cs_kinds[i] != XH_IMU_v1_CS_KIND_SOFTWARE)) {
+      return XH_STATUS_ARG_ERR;
+    }
   }
 
   XH_Status st = BusLock();

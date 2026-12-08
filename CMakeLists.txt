@@ -76,4 +76,14 @@ if(TARGET stm32cubemx)
     endif()
 endif()
 
+# 软件模拟通道（X-HiBer-Driver-SoftwareSPI）：可选依赖，
+# 存在 xhiber_sspi 目标时编入适配层，IMU 即可标注 BUS_KIND_SOFTWARE。
+if(TARGET xhiber_sspi)
+    target_sources(xhiber_imu PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/bsp/sspi/xh_imu_bsp_sspi.cpp
+    )
+    target_link_libraries(xhiber_imu PUBLIC xhiber_sspi)
+    message(STATUS "X-HiBer-Driver-IMU: SoftwareSPI backend enabled")
+endif()
+
 message(STATUS "X-HiBer-Driver-IMU: type = ${XH_IMU_LIB_TYPE}")

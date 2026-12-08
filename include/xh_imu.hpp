@@ -41,6 +41,8 @@ using AccelRange = XH_IMU_v1_AccelRange;
 using GyroRange = XH_IMU_v1_GyroRange;
 using GyroOdr = XH_IMU_v1_GyroOdr;
 using AccelOdr = XH_IMU_v1_AccelOdr;
+using BusKind = XH_IMU_v1_BusKind;
+using CsKind = XH_IMU_v1_CsKind;
 
 /**
  * @brief 通用 IMU 基类（持有类）。
@@ -52,14 +54,20 @@ using AccelOdr = XH_IMU_v1_AccelOdr;
  *     Held() 为 false，Init() 返回 XH_STATUS_BUSY；
  *   - 析构时释放登记。
  *
- * 不可拷贝、不可移动：拷贝/移动会产生第二个持有者，直接被禁止。
+ * 拷贝被禁止（会产生第二个持有者）。
+ * 移动是**持有权移交**：编译器默认的移动只会搬 POD 字段，登记表里存的是
+ * 对象地址，必须显式实现——移交登记表项，移动源立即失效（Held()=false），
+ * 任何时刻仍然只有一个持有者。
  */
 class Device {
  public:
   Device(const Device &) = delete;
   Device &operator=(const Device &) = delete;
-  Device(Device &&) = delete;
-  Device &operator=(Device &&) = delete;
+
+  /** @brief 移动构造：接管 other 的独占登记与总线操作；other 立即失效。 */
+  Device(Device &&other) noexcept;
+  /** @brief 移动赋值：先释放自己原有的登记，再接管 other 的；自赋值无操作。 */
+  Device &operator=(Device &&other) noexcept;
 
   /** @brief 析构：释放独占登记（虚析构，经由基类指针销毁也正确）。 */
   virtual ~Device();

@@ -59,6 +59,35 @@ bool Conflicts(const ClaimEntry &e, const XH::IMU::v1::BusOps &bus,
   return false;
 }
 
+/** @brief 释放 owner 名下的登记（析构与移动赋值共用）。 */
+void ReleaseClaim(const void *owner)
+{
+  const uint32_t token = XH_IrqSave();
+  for (uint32_t i = 0u; i < kMaxDevices; ++i) {
+    if (s_claims[i].used && (s_claims[i].owner == owner)) {
+      s_claims[i] = ClaimEntry{};
+      break;
+    }
+  }
+  XH_IrqRestore(token);
+}
+
+/** @brief 把登记表项的持有者从 from 移交给 to；成功返回 true。 */
+bool TransferClaim(const void *from, void *to)
+{
+  bool moved = false;
+  const uint32_t token = XH_IrqSave();
+  for (uint32_t i = 0u; i < kMaxDevices; ++i) {
+    if (s_claims[i].used && (s_claims[i].owner == from)) {
+      s_claims[i].owner = to;
+      moved = true;
+      break;
+    }
+  }
+  XH_IrqRestore(token);
+  return moved;
+}
+
 }  // namespace
 
 namespace XH {
@@ -116,14 +145,43 @@ Device::Device(const BusOps &bus, const CsOps &cs0, const CsOps &cs1, uint32_t c
 
 Device::~Device()
 {
-  const uint32_t token = XH_IrqSave();
-  for (uint32_t i = 0u; i < kMaxDevices; ++i) {
-    if (s_claims[i].used && (s_claims[i].owner == static_cast<const void *>(this))) {
-      s_claims[i] = ClaimEntry{};
-      break;
-    }
+  ReleaseClaim(static_cast<const void *>(this));
+}
+
+Device::Device(Device &&other) noexcept
+    : held_(false),
+      bus_(other.bus_),
+      lock_timeout_ms_(other.lock_timeout_ms_)
+{
+  /* 接管 other 的登记：登记表里存的是对象地址，这里显式改写持有者 */
+  if (other.held_ && TransferClaim(static_cast<const void *>(&other), this)) {
+    held_ = true;
+    other.held_ = false;
   }
-  XH_IrqRestore(token);
+  /* 移动源立即失效：所有公开入口都以 Held() 把门，它从此只剩析构是安全的 */
+  other.bus_ = BusOps{};
+  other.lock_timeout_ms_ = 0u;
+}
+
+Device &Device::operator=(Device &&other) noexcept
+{
+  if (this == &other) {
+    return *this;
+  }
+  /* 1) 释放自己原有的登记（若持有另一颗 IMU） */
+  ReleaseClaim(static_cast<const void *>(this));
+  held_ = false;
+
+  /* 2) 接管 other 的登记与操作 */
+  bus_ = other.bus_;
+  lock_timeout_ms_ = other.lock_timeout_ms_;
+  if (other.held_ && TransferClaim(static_cast<const void *>(&other), this)) {
+    held_ = true;
+    other.held_ = false;
+  }
+  other.bus_ = BusOps{};
+  other.lock_timeout_ms_ = 0u;
+  return *this;
 }
 
 XH_Status Device::BusLock() const
@@ -202,6 +260,9 @@ XH_Status XH_IMU_v1_Create(void *storage, size_t storage_size,
   cc.gyro_odr = static_cast<XH::IMU::v1::GyroOdr>(cfg->gyro_odr);
   cc.accel_odr = static_cast<XH::IMU::v1::AccelOdr>(cfg->accel_odr);
   cc.lock_timeout_ms = cfg->lock_timeout_ms;
+  cc.bus_kind = static_cast<XH::IMU::v1::BusKind>(cfg->bus_kind);
+  cc.cs0_kind = static_cast<XH::IMU::v1::CsKind>(cfg->cs0_kind);
+  cc.cs1_kind = static_cast<XH::IMU::v1::CsKind>(cfg->cs1_kind);
 
   /* placement 构造：不做任何动态分配 */
   auto *imu = new (storage) XH::IMU::v1::BMI088(cc);

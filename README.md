@@ -1,97 +1,101 @@
 # X-HiBer-Driver-IMU
 
-通用 IMU 驱动库（X-HiBer 库群成员）。**C++ 类封装为权威接口，附 C 兼容层**；当前内置 Bosch **BMI088** 适配，其他型号通过继承基类覆写扩展。
+通用 IMU 驱动库：一个 IMU 一个对象、独占持有、不可拷贝；C++ 类封装为权威接口，附 C 兼容层。当前内置 Bosch BMI088 适配，其他型号通过继承基类覆写扩展。
 
-## 设计（已向用户汇报的取舍）
+## 定位
 
-| 要求 | 实现 |
+- 上层（控制算法、滤波）拿到的直接是物理单位数据（m/s²、rad/s、degC）；
+- 器件访问细节（片选、逐字节事务、上电时序、量程换算）封装在库内；
+- 总线来源不绑定：通过注入 `BusOps`/`CsOps` 走硬件 SPI 外设（HAL1 BSP）或软件模拟通道（X-HiBer-Driver-SoftwareSPI）。
+
+## 对象模型
+
+| 性质 | 规则 |
 | --- | --- |
-| 一个 IMU 视作一个对象 | `XH::IMU::v1::BMI088 imu(cfg)`：含参构造，对象即器件 |
-| 一个 IMU 只能被一个对象持有 | 构造时静态登记表登记 **(总线 transfer+ctx, 片选 set+ctx)**；同一物理器件（总线相同且任一片选相同）二次构造 → `Held()==false`，`Init()` 返回 `XH_STATUS_BUSY`；析构释放。同总线不同片选的**另一颗** IMU 合法共存 |
-| 禁用拷贝构造/拷贝赋值 | `= delete`；拷贝会产生第二个持有者 |
-| 移动构造/移动赋值 | **已实现**：移动是持有权移交——登记表项的持有者改写到新对象，源对象立即失效（`Held()=false`）。编译器默认移动只搬 POD 字段、搬不动登记表，所以必须显式实现 |
-| 传参用对象结构体 | `BMI088::Config`（bus/两颗片选/量程/ODR/锁超时/**通道类型**） |
-| 通道类型显式标注 | `bus_kind/cs0_kind/cs1_kind`：HARDWARE（硬件 SPI 外设，快得多）vs SOFTWARE（X-HiBer-Driver-SoftwareSPI 兜底），非法值 Init 直接拒绝 |
-| 持有类通用 + 覆写扩展 | 基类 `XH::IMU::v1::Device`（纯虚 `Init/Read/GetStats/Model`）；型号子类覆写。应用可拿 `Device&` 通用持有 |
-| C 兼容层 | `XH_IMU_v1_*`：调用者提供对齐存储，`Create` placement 构造，`Destroy` 只做显式析构（**不做任何 free**） |
+| 一个 IMU 一个对象 | `BMI088 imu(cfg)`：含参构造，对象即器件 |
+| 独占持有 | 构造时按 **(总线事务入口+上下文, 片选写入口+上下文)** 登记独占；同一物理器件（总线相同且任一片选相同）二次构造 → `Held()==false`、`Init()` 返回 `XH_STATUS_BUSY`；析构释放。同总线不同片选的另一颗 IMU 合法共存 |
+| 拷贝 | 构造与赋值均 `= delete` |
+| 移动 | 显式实现的持有权移交：登记表持有者改写到新对象，源对象立即失效（`Held()=false`）；移动赋值先释放自己原有的登记再接管，自赋值无操作 |
+| 通道类型 | Config 必须显式标注 `bus_kind` / `cs0_kind` / `cs1_kind`（`HARDWARE` 硬件外设，快；`SOFTWARE` 软件模拟，兜底），非法值 `Init` 直接拒绝 |
+| 型号扩展 | 继承 `XH::IMU::v1::Device` 覆写 `Init/Read/GetStats/Model`；应用可用 `Device&` 通用持有 |
 
-允许虚函数（型号多态是本库的立库要求）；无异常、无 RTTI、无动态分配。
+## 集成
 
-## BMI088 适配的硬结论
-
-- 双 die：陀螺（CSB1，CHIP_ID=0x0F）与加速度（CSB2，CHIP_ID=0x1E）各自独立片选；
-- **逐字节事务**：一次多字节 `HAL_SPI_TransmitReceive` 会让两颗 die 都只回 0xFF（RM C 板实测；驱动按 1 字节/次调用 `BusByte`）；
-- 读时序差异：陀螺 `reg|0x80 → 0x55 →` 数据在第二拍；加速度 `reg|0x80 → 哑字节 → 0x55 →` 数据在第三拍；
-- Init 序列（数据手册 BST-BMI088-DS001，经 PX4/Linux IIO/Bosch SensorAPI 交叉核对）：
-  陀螺 softreset(0x14←0xB6) → CHIP_ID 校验 → LPM1(0x11←0x00) → RANGE/BANDWIDTH → 回读校验；
-  加速度 softreset(0x7E←0xB6) → 丢弃首个访问（接口稳定） → CHIP_ID 校验 →
-  PWR_CONF(0x7C←0x00) → PWR_CTRL(0x7D←**0x04**，Bosch/Linux/PX4 同值) → ACC_CONF(0x40=(0x0A<<4)|odr)/ACC_RANGE(0x41) → 回读校验；
-- 数据寄存器：陀螺 RATE_X/Y/Z = **0x02..0x07**（LSB 先读，内部锁定同组 MSB）；
-  加速度 ACC_X/Y/Z = 0x12..0x17；温度 = 0x22/0x23（11 位有符号，0.125 °C/LSB，+23 °C 偏置）；
-- 单位换算：陀螺 rad/s = raw × 量程dps × π/180 / 32768；加速度 m/s² = raw × 量程g × 9.80665 / 32768。
-
-## 总线操作注入（模块层不碰 HAL）
-
-`BusOps{transfer, lock, unlock, delay_ms, ctx}` + `CsOps{set, ctx}` 由应用注入；
-HAL1 现成绑定见 `include/xh_imu_bsp_hal.h`（`XH_IMU_BSP_v1_SpiBus / XH_IMU_BSP_v1_Cs`）。
-多线程共享总线时把 `lock/unlock` 换成自己的互斥即可——驱动对每个公开事务自动加锁。
-
-## 用法（C++）
-
-```cpp
-XH::IMU::v1::BusOps bus;   // XH_IMU_BSP_v1_SpiBus(&ctx, &bus) 或自行注入
-XH::IMU::v1::CsOps  gcs, acs;  // XH_IMU_BSP_v1_Cs(...)
-
-XH::IMU::v1::BMI088::Config cfg;
-cfg.bus = bus;  cfg.gyro_cs = gcs;  cfg.accel_cs = acs;   // SPI1 + PB0/PA4
-XH::IMU::v1::BMI088 imu(cfg);
-if (imu.Init() != XH_STATUS_OK) { /* 看 Held()：BUSY=已被别的对象持有 */ }
-XH::IMU::v1::Sample s;   // m/s^2, rad/s, degC
-imu.Read(&s);
-```
-
-## 用法（C）
-
-```c
-static uint8_t storage[XH_IMU_v1_STORAGE_BYTES] __attribute__((aligned(XH_IMU_v1_STORAGE_ALIGN)));
-XH_IMU_v1_Config cfg = { .type = XH_IMU_v1_TYPE_BMI088, /* bus/cs0/cs1/量程/ODR */ };
-XH_IMU_v1_Handle imu;
-XH_IMU_v1_Create(storage, sizeof(storage), &cfg, &imu);
-XH_IMU_v1_Init(imu);
-XH_IMU_v1_Sample s;
-XH_IMU_v1_Read(imu, &s);
-/* ... */ XH_IMU_v1_Destroy(imu);   /* 只析构，storage 归调用者 */
-```
-
-## 构建
-
-```sh
-set(XH_IMU_LIB_TYPE "STATIC")   # 或 OBJECT
+```cmake
 add_subdirectory(submodules/X-HiBer-Driver-IMU)
 target_link_libraries(app PRIVATE xhiber_imu)
 ```
 
-依赖：仅 X-HiBer 公共定义（`xh_def.h`）。HAL1 BSP 在存在 `stm32cubemx` 目标时自动编入。
+依赖仅 `xh_def.h`（X-HiBer-OS 接口头）。存在 `stm32cubemx` 目标时自动编入 HAL1 BSP；存在 `xhiber_sspi` 目标时自动编入软件模拟通道适配层。
 
-## 实测记录（RM C 板 × 3，2026-12-08）
+## 快速上手（C++）
 
-| 项 | 板A（硬件 SPI1） | 板B（硬件 SPI1） | 板C（**软件模拟 SPI**，X-HiBer-Driver-SoftwareSPI） |
-| --- | --- | --- | --- |
-| 独占登记 `Held()` | 1 | 1 | 1 |
-| `Init()`（含 PWR_CONF/PWR_CTRL/ACC_CONF 回读校验） | 0 (OK) | 0 (OK) | 0 (OK) |
-| CHIP_ID | 陀螺 0x0F / 加速度 0x1E | 陀螺 0x0F / 加速度 0x1E | 陀螺 0x0F / 加速度 0x1E |
-| 加速度（重力） | az=+9.74 m/s²（板平放） | ax=-0.03~-0.07（非零噪声） | 板斜放：ax=-7.14、az=+6.50，合矢量 9.66 m/s² |
-| 陀螺静止噪声 | ≤ 5e-3 rad/s | ≤ 5e-3 rad/s | ≤ 6e-3 rad/s |
-| 温度 | 29.1 → 30.4 °C | 41.4 → 42.5 °C | 28.1 °C |
-| 运行错误（xfer/id/lock） | 0/0/0 | 0/0/0 | 0/0/0 |
+```cpp
+#include "xh_imu.hpp"
+#include "xh_imu_bmi088.hpp"
+#include "xh_imu_bsp_hal.h"
 
-配套验证：板B 作为 SPIStream MASTER 经 CAN 透传读板A 陀螺 die，
-CHIP_ID 往返 0x0F，30 s 窗口 171 次请求 170 次应答（99.4%），
-往返延迟 min 3.99 ms / 窗口均值 8.7 ms（详见 X-HiBer-SPIStream README）。
+static XH_IMU_BSP_v1_SpiCtx spi_ctx = {&hspi1, 10u};
+static XH_IMU_BSP_v1_CsCtx  gyro_pin  = {CS1_GYRO_GPIO_Port,  CS1_GYRO_Pin};
+static XH_IMU_BSP_v1_CsCtx  accel_pin = {CS1_ACCEL_GPIO_Port, CS1_ACCEL_Pin};
 
-勘误史（为什么板A 曾被误判“IMU 读 0xFF”）：
-1. SERVANT 事务泵片选用错（用了标注为加速度的 PA4，还按陀螺时序对话）；
-2. SPIStream 旧 Read 语义从未把 reg 变成总线命令（实际打出去全 0）；
-3. 加速度 PWR_CTRL 打开值写成 0x01（正确值 0x04，Bosch/Linux/PX4 同值），
-   症状是寄存器可访问但三轴数据恒 0。
-三处都修掉后，板A 与板B 的 BMI088 全功能正常——**硬件从未损坏**。
+XH::IMU::v1::BusOps bus;
+XH::IMU::v1::CsOps  gyro_cs, accel_cs;
+XH_IMU_BSP_v1_SpiBus(&spi_ctx, &bus);      /* transfer/delay_ms 由 BSP 填 */
+XH_IMU_BSP_v1_Cs(&gyro_pin, &gyro_cs);
+XH_IMU_BSP_v1_Cs(&accel_pin, &accel_cs);
+bus.lock = my_lock; bus.unlock = my_unlock; /* 多线程共享总线时补互斥 */
+
+XH::IMU::v1::BMI088::Config cfg;
+cfg.bus = bus;  cfg.gyro_cs = gyro_cs;  cfg.accel_cs = accel_cs;
+XH::IMU::v1::BMI088 imu(cfg);
+if (imu.Init() != XH_STATUS_OK) { /* Held()==false 时为 BUSY：已被其他对象持有 */ }
+
+XH::IMU::v1::Sample s;   /* ax/ay/az: m/s^2, gx/gy/gz: rad/s, temperature: degC */
+imu.Read(&s);
+```
+
+C 兼容层：调用者提供对齐存储，`XH_IMU_v1_Create` placement 构造，`XH_IMU_v1_Destroy` 只做显式析构、**不做任何 free**：
+
+```c
+static uint8_t storage[XH_IMU_v1_STORAGE_BYTES] __attribute__((aligned(XH_IMU_v1_STORAGE_ALIGN)));
+XH_IMU_v1_Config ccfg = { .type = XH_IMU_v1_TYPE_BMI088, /* bus/cs/量程/ODR/kind */ };
+XH_IMU_v1_Handle imu;
+XH_IMU_v1_Create(storage, sizeof(storage), &ccfg, &imu);
+XH_IMU_v1_Init(imu);
+XH_IMU_v1_Sample s;
+XH_IMU_v1_Read(imu, &s);
+XH_IMU_v1_Destroy(imu);   /* 存储归还调用者 */
+```
+
+## 配置参考（`BMI088::Config` / `XH_IMU_v1_Config`）
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `bus` | 是 | `transfer`（不碰片选的 len 字节全双工事务）与 `delay_ms` 必填；`lock/unlock` 可空（单线程） |
+| `gyro_cs` / `cs0` | 是 | 陀螺 die 片选（低有效） |
+| `accel_cs` / `cs1` | 是 | 加速度 die 片选 |
+| `accel_range` | — | ±3/6/12/24 g，默认 3 g |
+| `gyro_range` | — | ±2000/1000/500/250/125 dps，默认 2000 |
+| `gyro_odr` | — | 陀螺 ODR/带宽组合（取值 = GYRO_BANDWIDTH 寄存器写值），默认 1000 Hz/116 Hz |
+| `accel_odr` | — | 加速度 ODR 码（ACC_CONF 低 4 位），默认 1600 Hz |
+| `lock_timeout_ms` | — | `lock` 非空时的等待上限，默认 50 |
+| `bus_kind` / `cs*_kind` | — | `HARDWARE`（默认）/ `SOFTWARE`，必须显式合法 |
+
+## Init 行为（BMI088）
+
+陀螺：软复位 → CHIP_ID 校验（期望 0x0F）→ 正常模式 → RANGE/BANDWIDTH → 回读校验。
+加速度：软复位 → 丢弃首个访问 → CHIP_ID 校验（期望 0x1E）→ active 模式 → 电源开（PWR_CTRL=0x04）→ ACC_CONF/ACC_RANGE → 回读校验。
+任何一步失败返回对应错误码（`INIT_ERR`/`CHECK_ERR`/…），统计字段记录原因（`id_mismatch`/`xfer_errors`/`lock_timeouts`）。
+
+## 行为与约束
+
+- **逐字节事务**：器件要求按 1 字节/次调用总线；驱动内部已按此实现，注入的 `transfer` 无需关心。
+- 读时序差异：陀螺数据在地址拍后第二拍；加速度多一个哑字节拍、数据在第三拍。驱动内部处理。
+- 公开入口（`Init/Read/ReadGyro/ReadAccel/ReadTemperature`）自动加总线锁（若提供）；器件访问不得在锁外与其他总线使用者并发。
+- 温度源在加速度 die 上，分辨率 0.125 °C/LSB。
+- 允许虚函数（型号多态是本库的设计要求）；无异常、无 RTTI、无动态分配。
+
+## 版本
+
+CMake 项目版本即库版本；`XH_IMU_v1_Version()` 返回字符串。API 命名空间 `XH::IMU::v1`，加 v2 时把 inline namespace 切换即可。

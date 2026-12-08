@@ -196,7 +196,7 @@ XH_Status XH_IMU_v1_Init(XH_IMU_v1_Handle imu);
 XH_Status XH_IMU_v1_Read(XH_IMU_v1_Handle imu, XH_IMU_v1_Sample *out);
 
 /** @brief 读运行统计。 */
-XH_Status XH_IMU_v1_Stats(XH_IMU_v1_Handle imu, XH_IMU_v1_Stats *out);
+XH_Status XH_IMU_v1_GetStats(XH_IMU_v1_Handle imu, XH_IMU_v1_Stats *out);
 
 /** @brief 型号名（静态字符串，如 "BMI088"）。 */
 const char *XH_IMU_v1_Model(XH_IMU_v1_Handle imu);

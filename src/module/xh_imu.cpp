@@ -33,7 +33,7 @@ struct ClaimEntry {
 ClaimEntry s_claims[kMaxDevices];
 
 /** @brief 条目与给定片选是否指向同一物理引脚（写入口 + 上下文都相同）。 */
-bool CsMatches(const ClaimEntry &e, const CsOps &cs)
+bool CsMatches(const ClaimEntry &e, const XH::IMU::v1::CsOps &cs)
 {
   for (uint32_t i = 0u; i < e.cs_count; ++i) {
     if ((e.cs_fn[i] == cs.set) && (e.cs_ctx[i] == cs.ctx)) {
@@ -44,8 +44,8 @@ bool CsMatches(const ClaimEntry &e, const CsOps &cs)
 }
 
 /** @brief 两个对象是否指向同一物理 IMU（总线相同且片选有交集）。 */
-bool Conflicts(const ClaimEntry &e, const BusOps &bus, const CsOps &cs0, const CsOps &cs1,
-               uint32_t cs_count)
+bool Conflicts(const ClaimEntry &e, const XH::IMU::v1::BusOps &bus,
+               const XH::IMU::v1::CsOps &cs0, const XH::IMU::v1::CsOps &cs1, uint32_t cs_count)
 {
   if ((e.bus_fn != bus.transfer) || (e.bus_ctx != bus.ctx)) {
     return false;
@@ -241,7 +241,7 @@ XH_Status XH_IMU_v1_Read(XH_IMU_v1_Handle imu, XH_IMU_v1_Sample *out)
   return reinterpret_cast<XH::IMU::v1::Device *>(imu)->Read(out);
 }
 
-XH_Status XH_IMU_v1_Stats(XH_IMU_v1_Handle imu, XH_IMU_v1_Stats *out)
+XH_Status XH_IMU_v1_GetStats(XH_IMU_v1_Handle imu, XH_IMU_v1_Stats *out)
 {
   if (imu == nullptr) {
     return XH_STATUS_PTR_NULL;

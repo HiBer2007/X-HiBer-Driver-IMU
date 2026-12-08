@@ -58,6 +58,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(xhiber_imu PRIVATE -Wall -Wextra)
 endif()
 
+# 依赖：xh_def.h（状态码/断言）来自 X-HiBer-OS 的接口头；无 OS 硬依赖
+if(TARGET xhiber_os)
+    target_link_libraries(xhiber_imu PUBLIC xhiber_os)
+endif()
+
 # HAL1 BSP：MCU 工程里存在 stm32cubemx 接口目标时才编入（否则是纯模块库）
 if(TARGET stm32cubemx)
     if(XH_IMU_HAL_VERSION STREQUAL "1")

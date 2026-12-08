@@ -71,6 +71,25 @@ target_link_libraries(app PRIVATE xhiber_imu)
 
 依赖：仅 X-HiBer 公共定义（`xh_def.h`）。HAL1 BSP 在存在 `stm32cubemx` 目标时自动编入。
 
-## 实测记录
+## 实测记录（RM C 板 × 2，2026-12-08）
 
-见 RM_C 联调（`RM_C/Src/xh_imu_app.cpp`：板A/板B 本地读 + SPIStream 透传读）。
+| 项 | 板A（CMSIS-DAP） | 板B（ST-Link V3） |
+| --- | --- | --- |
+| 独占登记 `Held()` | 1 | 1 |
+| `Init()`（含 PWR_CONF/PWR_CTRL/ACC_CONF 回读校验） | 0 (OK) | 0 (OK) |
+| CHIP_ID | 陀螺 0x0F / 加速度 0x1E | 陀螺 0x0F / 加速度 0x1E |
+| 加速度 Z 轴（板平放，重力） | +9.75 m/s² | —（X 轴读出 -0.03~-0.07 m/s²，非零噪声） |
+| 陀螺静止噪声 | ≤ 5e-3 rad/s | ≤ 5e-3 rad/s |
+| 温度 | 29.1 → 29.4 °C（持续更新） | 41.4 → 42.5 °C（持续更新） |
+| 运行错误（xfer/id/lock） | 0/0/0 | 0/0/0 |
+
+配套验证：板B 作为 SPIStream MASTER 经 CAN 透传读板A 陀螺 die，
+CHIP_ID 往返 0x0F，30 s 窗口 171 次请求 170 次应答（99.4%），
+往返延迟 min 3.99 ms / 窗口均值 8.7 ms（详见 X-HiBer-SPIStream README）。
+
+勘误史（为什么板A 曾被误判“IMU 读 0xFF”）：
+1. SERVANT 事务泵片选用错（用了标注为加速度的 PA4，还按陀螺时序对话）；
+2. SPIStream 旧 Read 语义从未把 reg 变成总线命令（实际打出去全 0）；
+3. 加速度 PWR_CTRL 打开值写成 0x01（正确值 0x04，Bosch/Linux/PX4 同值），
+   症状是寄存器可访问但三轴数据恒 0。
+三处都修掉后，板A 与板B 的 BMI088 全功能正常——**硬件从未损坏**。

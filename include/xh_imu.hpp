@@ -73,8 +73,8 @@ class Device {
   /** @brief 读一组完整采样（物理单位）。 */
   virtual XH_Status Read(Sample *out) = 0;
 
-  /** @brief 读运行统计。 */
-  virtual XH_Status Stats(Stats *out) = 0;
+  /** @brief 读运行统计（方法名用 GetStats：成员名 Stats 会遮蔽同名类型别名）。 */
+  virtual XH_Status GetStats(Stats *out) = 0;
 
   /** @brief 型号名（静态字符串）。 */
   virtual const char *Model() const = 0;

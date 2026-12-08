@@ -246,7 +246,7 @@ XH_Status XH_IMU_v1_GetStats(XH_IMU_v1_Handle imu, XH_IMU_v1_Stats *out)
   if (imu == nullptr) {
     return XH_STATUS_PTR_NULL;
   }
-  return reinterpret_cast<XH::IMU::v1::Device *>(imu)->Stats(out);
+  return reinterpret_cast<XH::IMU::v1::Device *>(imu)->GetStats(out);
 }
 
 const char *XH_IMU_v1_Model(XH_IMU_v1_Handle imu)

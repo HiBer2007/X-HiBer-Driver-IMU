@@ -53,7 +53,7 @@ class BMI088 : public Device {
 
   XH_Status Init() override;
   XH_Status Read(Sample *out) override;
-  XH_Status Stats(Stats *out) override;
+  XH_Status GetStats(Stats *out) override;
   const char *Model() const override { return "BMI088"; }
 
   /* ---- 型号专属接口 ---- */

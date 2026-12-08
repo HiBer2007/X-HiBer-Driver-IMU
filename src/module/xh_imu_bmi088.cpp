@@ -511,7 +511,7 @@ XH_Status BMI088::Read(Sample *out)
   return XH_STATUS_OK;
 }
 
-XH_Status BMI088::Stats(Stats *out)
+XH_Status BMI088::GetStats(Stats *out)
 {
   if (out == nullptr) {
     return XH_STATUS_PTR_NULL;

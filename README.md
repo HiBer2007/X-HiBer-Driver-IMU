@@ -96,6 +96,10 @@ XH_IMU_v1_Destroy(imu);   /* 存储归还调用者 */
 - 温度源在加速度 die 上，分辨率 0.125 °C/LSB。
 - 允许虚函数（型号多态是本库的设计要求）；无异常、无 RTTI、无动态分配。
 
+## 性能与资源开销
+
+链接期占用取自真实固件 Release 映像的逐库统计（`-Os`，含 BMI088 适配与 HAL1 BSP）：FLASH 2280 B / SRAM 300 B。
+
 ## 版本
 
 CMake 项目版本即库版本；`XH_IMU_v1_Version()` 返回字符串。API 命名空间 `XH::IMU::v1`，加 v2 时把 inline namespace 切换即可。

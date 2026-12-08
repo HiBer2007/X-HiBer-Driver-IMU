@@ -50,7 +50,10 @@ constexpr uint8_t kAccelRange = 0x41u;
 constexpr uint8_t kAccelPwrConf = 0x7Cu;
 constexpr uint8_t kAccelPwrConfActive = 0x00u;
 constexpr uint8_t kAccelPwrCtrl = 0x7Du;
-constexpr uint8_t kAccelPwrCtrlOn = 0x01u;
+/* 打开加速度：值必须是 0x04（Bosch SensorAPI BMI08_ACCEL_POWER_ENABLE=0x04，
+   Linux IIO 与 PX4 同值）。写 0x01 时寄存器可访问但测量路径不开，
+   数据寄存器恒读 0 —— 板上实测复现。 */
+constexpr uint8_t kAccelPwrCtrlOn = 0x04u;
 constexpr uint8_t kAccelSoftreset = 0x7Eu;
 
 /* ---- 协议常量 ---- */
@@ -311,11 +314,34 @@ XH_Status BMI088::Init()
   if (st == XH_STATUS_OK) {
     st = AccelWrite(kAccelRange, static_cast<uint8_t>(cfg_.accel_range));
   }
-  /* 回读校验 */
+  /* 回读校验：量程、电源配置、ODR 全部到位（任何一处静默失效都在这里暴露） */
   if (st == XH_STATUS_OK) {
     uint8_t rb = 0u;
     st = AccelRead(kAccelRange, &rb);
     if ((st == XH_STATUS_OK) && (rb != static_cast<uint8_t>(cfg_.accel_range))) {
+      st = XH_STATUS_CHECK_ERR;
+    }
+  }
+  if (st == XH_STATUS_OK) {
+    uint8_t rb = 0u;
+    st = AccelRead(kAccelPwrConf, &rb);
+    if ((st == XH_STATUS_OK) && (rb != kAccelPwrConfActive)) {
+      st = XH_STATUS_CHECK_ERR;
+    }
+  }
+  if (st == XH_STATUS_OK) {
+    uint8_t rb = 0u;
+    st = AccelRead(kAccelPwrCtrl, &rb);
+    if ((st == XH_STATUS_OK) && (rb != kAccelPwrCtrlOn)) {
+      st = XH_STATUS_CHECK_ERR;
+    }
+  }
+  if (st == XH_STATUS_OK) {
+    uint8_t rb = 0u;
+    const uint8_t conf =
+        static_cast<uint8_t>((kAccelConfBwpNormal << 4) | static_cast<uint8_t>(cfg_.accel_odr));
+    st = AccelRead(kAccelConf, &rb);
+    if ((st == XH_STATUS_OK) && (rb != conf)) {
       st = XH_STATUS_CHECK_ERR;
     }
   }

@@ -219,7 +219,8 @@ Device::Device(Device &&other) noexcept
     other.held_ = false;
   }
   /* 移动源立即失效：所有公开入口都以 Held() 把门，它从此只剩析构是安全的 */
-  other.ops_ = Ops{};
+  /* 移动源已失效：把操作存储显式清零即可（此后 is_i2c_ 为 false，union 不再被使用） */
+  other.ops_.bus = BusOps{};
   other.is_i2c_ = false;
   other.lock_timeout_ms_ = 0u;
 }
@@ -245,7 +246,8 @@ Device &Device::operator=(Device &&other) noexcept
     held_ = true;
     other.held_ = false;
   }
-  other.ops_ = Ops{};
+  /* 移动源已失效：把操作存储显式清零即可（此后 is_i2c_ 为 false，union 不再被使用） */
+  other.ops_.bus = BusOps{};
   other.is_i2c_ = false;
   other.lock_timeout_ms_ = 0u;
   return *this;

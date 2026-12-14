@@ -25,6 +25,9 @@ set_property(CACHE XH_IMU_LIB_TYPE PROPERTY STRINGS STATIC OBJECT)
 
 set(XH_IMU_HAL_VERSION "1" CACHE STRING "STM32 HAL version: 1 active, 2 reserved")
 
+# 主机测试（假器件，不依赖硬件）；交叉编译时保持 OFF
+option(XH_IMU_BUILD_TESTS "Build host tests (fake devices, no hardware)" OFF)
+
 set(XH_IMU_C_STANDARD 23)
 set(XH_IMU_CXX_STANDARD 17)
 
@@ -85,6 +88,19 @@ if(TARGET xhiber_sspi)
     )
     target_link_libraries(xhiber_imu PUBLIC xhiber_sspi)
     message(STATUS "X-HiBer-Driver-IMU: SoftwareSPI backend enabled")
+endif()
+
+# 主机测试：只有显式打开且是主机编译时才有意义
+if(XH_IMU_BUILD_TESTS)
+    if(CMAKE_CROSSCOMPILING)
+        message(WARNING "X-HiBer-Driver-IMU: XH_IMU_BUILD_TESTS is ignored when cross-compiling")
+    else()
+        enable_testing()
+        set(XH_IMU_OS_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../X-HiBer-OS/Interface/include"
+            CACHE PATH "X-HiBer-OS interface include dir (for host tests)")
+        add_subdirectory(tests)
+        message(STATUS "X-HiBer-Driver-IMU: host tests enabled (test_ist8310)")
+    endif()
 endif()
 
 message(STATUS "X-HiBer-Driver-IMU: type = ${XH_IMU_LIB_TYPE}")

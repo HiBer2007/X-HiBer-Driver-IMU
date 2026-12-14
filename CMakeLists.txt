@@ -35,6 +35,7 @@ endif()
 add_library(xhiber_imu ${XH_IMU_LIB_TYPE}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/module/xh_imu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/module/xh_imu_bmi088.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/module/xh_imu_ist8310.cpp
 )
 add_library(XH::imu ALIAS xhiber_imu)
 

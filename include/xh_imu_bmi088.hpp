@@ -38,9 +38,11 @@ class BMI088 : public Device {
  public:
   /** @brief 配置（对象结构体传参）。 */
   struct Config {
-    BusOps bus;   /**< 必填：transfer/delay_ms 非空 */
-    CsOps gyro_cs;   /**< 必填：陀螺 die 片选（CSB1） */
-    CsOps accel_cs;  /**< 必填：加速度 die 片选（CSB2） */
+    /* 默认零初始化：`Config cfg;` 之后忘记赋值只会得到"参数非法"
+       （Held()=false），而不是调用野指针。 */
+    BusOps bus{};      /**< 必填：transfer/delay_ms 非空 */
+    CsOps gyro_cs{};   /**< 必填：陀螺 die 片选（CSB1） */
+    CsOps accel_cs{};  /**< 必填：加速度 die 片选（CSB2） */
     AccelRange accel_range = XH_IMU_v1_ACCEL_RANGE_3G;
     GyroRange gyro_range = XH_IMU_v1_GYRO_RANGE_2000DPS;
     GyroOdr gyro_odr = XH_IMU_v1_GYRO_ODR1000_BW116;
@@ -65,6 +67,11 @@ class BMI088 : public Device {
   XH_Status Read(Sample *out) override;
   XH_Status GetStats(Stats *out) override;
   const char *Model() const override { return "BMI088"; }
+  /** @brief 能力：加速度 + 角速度 + 温度（无磁力计）。 */
+  uint32_t Caps() const override
+  {
+    return XH_IMU_v1_CAP_ACCEL | XH_IMU_v1_CAP_GYRO | XH_IMU_v1_CAP_TEMP;
+  }
 
   /* ---- 型号专属接口 ---- */
 

@@ -48,6 +48,19 @@ typedef struct XH_IMU_BSP_v1_CsCtx {
   uint16_t pin;
 } XH_IMU_BSP_v1_CsCtx;
 
+/** @brief I2C 总线上下文（调用者持有）。 */
+typedef struct XH_IMU_BSP_v1_I2cCtx {
+  I2C_HandleTypeDef *hi2c;  /**< HAL 句柄 */
+  uint8_t dev_addr;         /**< 7 位从机地址（IST8310 = 0x0E） */
+  uint32_t timeout_ms;      /**< 单次事务超时 */
+} XH_IMU_BSP_v1_I2cCtx;
+
+/** @brief 复位脚上下文（调用者持有）。 */
+typedef struct XH_IMU_BSP_v1_PinCtx {
+  GPIO_TypeDef *port;
+  uint16_t pin;
+} XH_IMU_BSP_v1_PinCtx;
+
 /**
  * @brief 填充 BusOps：transfer = HAL_SPI_TransmitReceive（一次调用完成 len 字节），
  *        delay_ms = HAL_Delay，lock/unlock 置空（单线程）。
@@ -58,6 +71,16 @@ void XH_IMU_BSP_v1_SpiBus(const XH_IMU_BSP_v1_SpiCtx *ctx, XH_IMU_v1_BusOps *out
 
 /** @brief 填充 CsOps：低有效片选。 */
 void XH_IMU_BSP_v1_Cs(const XH_IMU_BSP_v1_CsCtx *ctx, XH_IMU_v1_CsOps *out);
+
+/**
+ * @brief 填充 I2cOps：read_regs/write_regs = HAL_I2C_Mem_Read / Mem_Write
+ *        （8 位寄存器地址），delay_ms = HAL_Delay，lock/unlock 置空。
+ * @note  多线程共享 I2C 时把 lock/unlock 换成自己的互斥。
+ */
+void XH_IMU_BSP_v1_I2cBus(const XH_IMU_BSP_v1_I2cCtx *ctx, XH_IMU_v1_I2cOps *out);
+
+/** @brief 填充 PinOps：通用电平控制（用于 RSTN 这类非片选信号）。 */
+void XH_IMU_BSP_v1_Pin(const XH_IMU_BSP_v1_PinCtx *ctx, XH_IMU_v1_PinOps *out);
 
 #endif /* XH_IMU_BSP_HAL */
 

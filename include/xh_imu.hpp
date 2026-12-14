@@ -36,6 +36,8 @@ inline namespace v1 {
 using Sample = XH_IMU_v1_Sample;
 using Stats = XH_IMU_v1_Stats;
 using BusOps = XH_IMU_v1_BusOps;
+using I2cOps = XH_IMU_v1_I2cOps;
+using PinOps = XH_IMU_v1_PinOps;
 using CsOps = XH_IMU_v1_CsOps;
 using AccelRange = XH_IMU_v1_AccelRange;
 using GyroRange = XH_IMU_v1_GyroRange;
@@ -43,6 +45,7 @@ using GyroOdr = XH_IMU_v1_GyroOdr;
 using AccelOdr = XH_IMU_v1_AccelOdr;
 using BusKind = XH_IMU_v1_BusKind;
 using CsKind = XH_IMU_v1_CsKind;
+using Caps = XH_IMU_v1_Caps;
 
 /**
  * @brief 通用 IMU 基类（持有类）。
@@ -81,6 +84,23 @@ class Device {
   /** @brief 读一组完整采样（物理单位）。 */
   virtual XH_Status Read(Sample *out) = 0;
 
+  /**
+   * @brief 读三轴磁场强度（uT）。
+   * @note  默认返回 XH_STATUS_NOT_SUPPORT——只有磁力计型号覆写。
+   *        磁场与惯性量的量纲不同，刻意不塞进同一个 Sample，
+   *        避免把"没测的量"填 0 后当成真实读数。
+   */
+  virtual XH_Status ReadMag(float *mx, float *my, float *mz)
+  {
+    (void)mx;
+    (void)my;
+    (void)mz;
+    return XH_STATUS_NOT_SUPPORT;
+  }
+
+  /** @brief 能力位掩码：本型号能提供哪些物理量。 */
+  virtual uint32_t Caps() const = 0;
+
   /** @brief 读运行统计（方法名用 GetStats：成员名 Stats 会遮蔽同名类型别名）。 */
   virtual XH_Status GetStats(Stats *out) = 0;
 
@@ -89,7 +109,7 @@ class Device {
 
  protected:
   /**
-   * @brief 基类构造：校验操作指针并登记独占。
+   * @brief 基类构造（SPI 型号）：校验操作指针并登记独占。
    * @param bus              总线操作（transfer/delay_ms 必填）
    * @param cs0              片选 0（BMI088：陀螺 die）
    * @param cs1              片选 1（cs_count=2 时必填；BMI088：加速度 die）
@@ -98,6 +118,17 @@ class Device {
    */
   Device(const BusOps &bus, const CsOps &cs0, const CsOps &cs1, uint32_t cs_count,
          uint32_t lock_timeout_ms);
+
+  /**
+   * @brief 基类构造（I2C 型号）：独占身份 = (I2C 写入口, 上下文, 7 位地址)。
+   *
+   * I2C 器件没有片选，物理唯一性由"总线 + 从机地址"确定：
+   * 同一 I2C 总线上的不同地址可各自持有，同地址重复持有会被拒绝。
+   *
+   * @param i2c             总线操作（write/read/delay_ms 非空，dev_addr 有效）
+   * @param lock_timeout_ms i2c.lock 非空时的等待上限
+   */
+  explicit Device(const I2cOps &i2c, uint32_t lock_timeout_ms);
 
   /* ---- 子类可用的总线原语（一律不动片选；片选由子类管理） ---- */
 
@@ -110,9 +141,35 @@ class Device {
   /** @brief 单字节全双工事务。 */
   XH_Status BusByte(uint8_t tx, uint8_t *rx) const;
 
-  bool held_;               /**< 独占登记是否成功 */
-  BusOps bus_;              /**< 总线操作副本 */
-  uint32_t lock_timeout_ms_; /**< bus.lock 等待上限 */
+  /* ---- I2C 型号可用的寄存器原语（寄存器地址由本层拼在首字节） ---- */
+
+  /** @brief 写一个寄存器（假定调用方已持锁）。 */
+  XH_Status I2cWriteReg(uint8_t reg, uint8_t val) const;
+  /** @brief 连续读 n 个寄存器（假定调用方已持锁）。 */
+  XH_Status I2cReadRegs(uint8_t reg, uint8_t *buf, uint32_t n) const;
+  /** @brief 复数次读一个寄存器（轮询用）。 */
+  XH_Status I2cReadReg(uint8_t reg, uint8_t *val) const;
+  /** @brief 取 I2C 总线锁（i2c.lock 为空时恒成功）。 */
+  XH_Status I2cLock() const;
+  /** @brief 放 I2C 总线锁。 */
+  void I2cUnlock() const;
+  /** @brief 毫秒延时（I2C 型号同样用 bus 路径的 delay；两者由同一字段提供）。 */
+  void I2cDelayMs(uint32_t ms) const;
+
+  /**
+   * @brief 总线操作存储：SPI 与 I2C **互斥**（一个器件只走一种总线），
+   *        用联合体省掉另一半，避免 C 层的静态存储块被无谓撑大。
+   */
+  union Ops {
+    BusOps bus;
+    I2cOps i2c;
+    Ops() {}
+  };
+
+  bool held_;                /**< 独占登记是否成功 */
+  bool is_i2c_;              /**< 本对象是 I2C 型号（决定用哪套原语与登记身份） */
+  uint32_t lock_timeout_ms_; /**< 锁等待上限 */
+  Ops ops_;                  /**< 按 is_i2c_ 解释为 ops_.bus 或 ops_.i2c */
 };
 
 }  // namespace v1
